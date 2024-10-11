@@ -1,0 +1,23 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: snowstorm-ingress
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: my-auth-middleware@kubernetescrd  # Reference to your auth middleware
+spec:
+  tls:
+  - hosts:
+    - snowstorm.example.com
+    secretName: snowstorm.example.com  # Your TLS secret if applicable
+  rules:
+  - host: snowstorm.example.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: snowstorm-front
+            port:
+              number: 8080
