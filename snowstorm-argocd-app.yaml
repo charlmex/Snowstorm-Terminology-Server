@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: snowstorm
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: 'https://gitlab.com/your-repo/snowstorm.git'  # Replace with your repo URL
+    targetRevision: HEAD
+    path: snowstorm  # Assuming your Kubernetes manifests are in the 'snowstorm' directory
+  destination:
+    server: 'https://kubernetes.default.svc'
+    namespace: production  # Change to the desired namespace
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
