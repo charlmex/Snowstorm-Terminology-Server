@@ -1,0 +1,153 @@
+# Elasticsearch is Snowstorm's only datastore: every concept, description,
+# relationship and refset member of every loaded SNOMED CT release lives here.
+# It runs as its own StatefulSet (not as a sidecar of Snowstorm) so that:
+#   - it keeps a stable identity and its own PersistentVolumeClaim,
+#   - Snowstorm can be restarted or upgraded without restarting the index,
+#   - each workload gets resources and probes sized for what it actually does.
+apiVersion: v1
+kind: Service
+metadata:
+  name: elasticsearch-headless
+  labels:
+    app.kubernetes.io/name: elasticsearch
+    app.kubernetes.io/component: datastore
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: elasticsearch
+  ports:
+    - name: http
+      port: 9200
+      targetPort: http
+    - name: transport
+      port: 9300
+      targetPort: transport
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: elasticsearch
+  labels:
+    app.kubernetes.io/name: elasticsearch
+    app.kubernetes.io/component: datastore
+spec:
+  selector:
+    app.kubernetes.io/name: elasticsearch
+  ports:
+    - name: http
+      port: 9200
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: elasticsearch
+  labels:
+    app.kubernetes.io/name: elasticsearch
+    app.kubernetes.io/component: datastore
+spec:
+  serviceName: elasticsearch-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: elasticsearch
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: elasticsearch
+        app.kubernetes.io/component: datastore
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 120
+      # No privileged sysctl init container: with discovery.type=single-node,
+      # Elasticsearch logs the vm.max_map_count bootstrap check as a warning
+      # instead of refusing to start. For large indexes, set
+      # vm.max_map_count=262144 on the nodes themselves (node image or a
+      # node-tuning DaemonSet) rather than granting this pod privileges.
+      containers:
+        - name: elasticsearch
+          # Snowstorm 10.1+ requires Elasticsearch 8.11.1 or later; 8.19.8 is
+          # the version SNOMED International ships in Snowstorm's own compose
+          # file for the 11.x line.
+          image: docker.elastic.co/elasticsearch/elasticsearch:8.19.8
+          ports:
+            - name: http
+              containerPort: 9200
+            - name: transport
+              containerPort: 9300
+          env:
+            - name: node.name
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: cluster.name
+              value: snowstorm
+            # One node, so skip cluster bootstrapping. Without this, ES 8
+            # waits forever for master-eligible peers.
+            - name: discovery.type
+              value: single-node
+            # Security is off because the API is only reachable from the
+            # Snowstorm pods (see networkpolicy.yaml) and Snowstorm itself sits
+            # behind Keycloak. Turn it on if anything else shares the cluster
+            # network; see the README.
+            - name: xpack.security.enabled
+              value: "false"
+            - name: ES_JAVA_OPTS
+              value: "-Xms2g -Xmx2g"
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            # Heap is half the memory limit: the other half is page cache for
+            # Lucene segments, which is what makes ECL queries fast.
+            requests:
+              cpu: 500m
+              memory: 4Gi
+            limits:
+              memory: 4Gi
+          startupProbe:
+            httpGet:
+              path: /_cluster/health?local=true
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            # Probes hit the container directly (the kubelet calls the pod IP),
+            # not the Service, so a pod is judged on its own health.
+            httpGet:
+              path: /_cluster/health?local=true&wait_for_status=yellow&timeout=1s
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: transport
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          volumeMounts:
+            - name: data
+              mountPath: /usr/share/elasticsearch/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: elasticsearch
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        # The International Edition plus one national extension takes roughly
+        # 10-15 GB once indexed, and every imported release adds to it.
+        resources:
+          requests:
+            storage: 50Gi

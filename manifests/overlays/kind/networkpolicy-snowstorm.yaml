@@ -1,0 +1,18 @@
+# CI has no Traefik; the smoke test reaches Snowstorm with kubectl
+# port-forward and from a test pod in the same namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: snowstorm-allow-same-namespace
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: snowstorm
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 8080

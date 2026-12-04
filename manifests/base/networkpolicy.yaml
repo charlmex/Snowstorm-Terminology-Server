@@ -1,0 +1,21 @@
+# Elasticsearch runs without authentication, so the network is the boundary:
+# only Snowstorm pods in this namespace may reach the HTTP API, and nothing may
+# reach the transport port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: elasticsearch-allow-snowstorm
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: elasticsearch
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: snowstorm
+      ports:
+        - protocol: TCP
+          port: 9200

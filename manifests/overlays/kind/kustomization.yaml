@@ -1,0 +1,35 @@
+# Scaled-down variant used by CI to prove the manifests actually start on a
+# real cluster (kind on a GitHub runner). Same images, probes and security
+# settings as production; smaller heaps and volume, no Ingress.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: terminology
+resources:
+  - namespace.yaml
+  - ../../base
+  - networkpolicy-snowstorm.yaml
+patches:
+  - target:
+      kind: StatefulSet
+      name: elasticsearch
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/env/4/value
+        value: "-Xms768m -Xmx768m"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests: {cpu: 250m, memory: 1536Mi}
+          limits: {memory: 1536Mi}
+      - op: replace
+        path: /spec/volumeClaimTemplates/0/spec/resources/requests/storage
+        value: 2Gi
+  - target:
+      kind: Deployment
+      name: snowstorm
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests: {cpu: 250m, memory: 1536Mi}
+          limits: {memory: 1536Mi}

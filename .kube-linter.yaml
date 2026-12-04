@@ -1,0 +1,25 @@
+# kube-linter runs with every built-in check enabled. Each exclusion below is
+# a deliberate decision, not a silenced warning.
+checks:
+  addAllBuiltIn: true
+  exclude:
+    # Single replica by design: Elasticsearch runs as a single node and
+    # Snowstorm is a single writer against it. See README "Scaling".
+    - minimum-three-replicas
+    - no-node-affinity
+    # Snowstorm uses Recreate (never two writers during a rollout); the
+    # StatefulSet's default RollingUpdate is fine but not declared.
+    - no-rolling-update-strategy
+    # Elasticsearch writes its keystore and temp files under its own install
+    # directory, so its root filesystem stays writable. Snowstorm's is
+    # read-only.
+    - no-read-only-root-fs
+    # Cluster DNS defaults are fine for in-cluster names.
+    - dnsconfig-options
+    # Organisation-specific metadata conventions that a portfolio repo has no
+    # owner directory for.
+    - required-annotation-email
+    - required-label-owner
+    # Flags pods whose restartPolicy is not set explicitly; Deployments and
+    # StatefulSets always use Always.
+    - restart-policy
