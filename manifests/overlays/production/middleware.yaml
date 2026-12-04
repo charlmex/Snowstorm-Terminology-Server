@@ -1,0 +1,18 @@
+# Traefik ForwardAuth middleware: before Traefik routes a request to Snowstorm
+# it sends the request headers to traefik-forward-auth, which checks for a
+# valid session cookie and otherwise redirects the browser to Keycloak's login
+# page (OIDC authorization-code flow). Only a 2xx answer lets the request
+# through; the authenticated user is passed on in X-Forwarded-User.
+#
+# Assumes traefik-forward-auth runs in the "auth" namespace on port 4181 with a
+# Keycloak OIDC client configured (see README, "Authentication with Keycloak").
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: keycloak-forward-auth
+spec:
+  forwardAuth:
+    address: http://traefik-forward-auth.auth.svc.cluster.local:4181
+    trustForwardHeader: true
+    authResponseHeaders:
+      - X-Forwarded-User

@@ -1,0 +1,27 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: snowstorm
+  namespace: argocd
+  finalizers:
+    # Deleting the Application also deletes what it deployed. The
+    # Elasticsearch PVC is kept: StatefulSet volume claims are not pruned.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/charlmex/Snowstorm-Terminology-Server.git
+    targetRevision: main
+    path: manifests/overlays/production
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: terminology
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      # The overlay ships its own Namespace (with Pod Security labels), so
+      # Argo CD should not create a bare one first.
+      - CreateNamespace=false
+      - ServerSideApply=true

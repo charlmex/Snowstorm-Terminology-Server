@@ -1,0 +1,20 @@
+# Only Traefik may reach Snowstorm, so the Keycloak check on the Ingress
+# cannot be bypassed by calling the Service from another namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: snowstorm-allow-traefik
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: snowstorm
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - protocol: TCP
+          port: 8080

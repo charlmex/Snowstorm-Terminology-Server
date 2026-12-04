@@ -1,0 +1,27 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: snowstorm
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    # Kubernetes CRD middlewares are referenced as <namespace>-<name>@kubernetescrd.
+    traefik.ingress.kubernetes.io/router.middlewares: terminology-keycloak-forward-auth@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - snowstorm.example.com
+      # Issued by cert-manager or created out of band; never committed.
+      secretName: snowstorm-tls
+  rules:
+    - host: snowstorm.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: snowstorm
+                port:
+                  name: http

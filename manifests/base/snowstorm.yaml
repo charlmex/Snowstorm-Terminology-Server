@@ -1,0 +1,136 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: snowstorm
+  labels:
+    app.kubernetes.io/name: snowstorm
+    app.kubernetes.io/component: api
+spec:
+  selector:
+    app.kubernetes.io/name: snowstorm
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: snowstorm
+  labels:
+    app.kubernetes.io/name: snowstorm
+    app.kubernetes.io/component: api
+spec:
+  replicas: 1
+  # Recreate avoids two Snowstorm pods running against the same index during a
+  # rollout while an import or classification could be writing to it.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: snowstorm
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: snowstorm
+        app.kubernetes.io/component: api
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Snowstorm exits if Elasticsearch is not reachable at startup. Waiting
+        # here turns a crash loop into a clean "Init" state with a clear reason.
+        - name: wait-for-elasticsearch
+          image: curlimages/curl:8.23.0
+          command:
+            - sh
+            - -c
+            - |
+              until curl -sf "http://elasticsearch:9200/_cluster/health?wait_for_status=yellow&timeout=5s" >/dev/null; do
+                echo "waiting for elasticsearch"; sleep 5
+              done
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+      containers:
+        - name: snowstorm
+          image: snomedinternational/snowstorm:11.0.0
+          imagePullPolicy: IfNotPresent
+          # Snowstorm writes authoring-traceability.log to its working
+          # directory. The image's default (/app) is read-only here, so point
+          # it at a writable volume.
+          workingDir: /var/lib/snowstorm
+          args:
+            - --elasticsearch.urls=http://elasticsearch:9200
+          env:
+            # The image is built with Jib and starts `java` directly, so JVM
+            # flags go in JDK_JAVA_OPTIONS (ES_JAVA_OPTS does nothing here).
+            # - Heap is sized from the container memory limit, so changing the
+            #   limit is the only knob needed.
+            # - The 11.0.0 image on Java 25 fails at startup without the
+            #   java.util add-opens (Spring Data Elasticsearch reflects into
+            #   TimeZone). Verified against snomedinternational/snowstorm:11.0.0.
+            - name: JDK_JAVA_OPTIONS
+              value: "--add-opens=java.base/java.util=ALL-UNNAMED -XX:InitialRAMPercentage=50 -XX:MaxRAMPercentage=75 -Djava.io.tmpdir=/tmp"
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 500m
+              memory: 4Gi
+            limits:
+              memory: 4Gi
+          startupProbe:
+            httpGet:
+              path: /version
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /version
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          volumeMounts:
+            - name: work
+              mountPath: /var/lib/snowstorm
+            # RF2 release archives are unpacked here during imports, so this
+            # needs room for the largest release you load (~1-2 GB).
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: work
+          emptyDir:
+            sizeLimit: 1Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 8Gi
