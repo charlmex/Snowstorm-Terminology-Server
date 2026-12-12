@@ -2,7 +2,28 @@
 
 [![validate](https://github.com/charlmex/Snowstorm-Terminology-Server/actions/workflows/validate.yaml/badge.svg)](https://github.com/charlmex/Snowstorm-Terminology-Server/actions/workflows/validate.yaml)
 
+**A clinical terminology service (SNOMED CT, FHIR R4) run as a hardened, GitOps-managed platform service behind Keycloak login, with every change deployed to a test cluster in CI.**
+
 GitOps deployment of [Snowstorm](https://github.com/IHTSDO/snowstorm), SNOMED International's open-source SNOMED CT terminology server, on Kubernetes. Argo CD syncs it from this repository, Elasticsearch runs as its own StatefulSet, and Traefik puts Keycloak login in front of it.
+
+## At a glance
+
+- **What it demonstrates:** running a stateful, JVM-heavy healthcare service properly on Kubernetes. Elasticsearch moved out of a sidecar into its own StatefulSet, probes and memory sized for the JVM, the `restricted` Pod Security Standard, NetworkPolicies tested both ways in CI, and SSO at the edge for an app with no login of its own.
+- **Run it locally:** see [Quickstart](#quickstart).
+- **How it fits:** the building blocks it assumes (ArgoCD, Keycloak, Traefik) are built out as a full platform in [k8s-platform-bootstrap](https://github.com/charlmex/k8s-platform-bootstrap) and explained in the [platform engineering handbook](https://github.com/charlmex/platform-engineering-handbook).
+
+## Quickstart
+
+Needs Docker, [kind](https://kind.sigs.k8s.io/), kubectl and about 4 GB of free memory. This deploys the same `kind` overlay CI uses and runs its smoke test:
+
+```bash
+kind create cluster --config ci/kind-config.yaml
+ci/smoke-test.sh        # deploys manifests/overlays/kind, waits, checks REST, FHIR and the NetworkPolicy
+kubectl -n terminology port-forward svc/snowstorm 8080:8080
+# open http://localhost:8080 for the Swagger UI (no concepts until you load SNOMED CT)
+```
+
+Tear down with `kind delete cluster`.
 
 ## Why a health platform needs a terminology server
 
