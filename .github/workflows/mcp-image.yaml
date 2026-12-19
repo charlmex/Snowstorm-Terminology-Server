@@ -1,0 +1,98 @@
+name: mcp-image
+
+# Builds SNOMED International's snowstorm-mcp-server, unchanged, from the
+# commit pinned in mcp/upstream.env and publishes it to GHCR. Upstream pushes
+# its image to a private package, so the Helm chart's mcp component needs a
+# public build to pull. Pull requests build and test; main and manual runs
+# also push.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "mcp/**"
+      - ".github/workflows/mcp-image.yaml"
+  pull_request:
+    paths:
+      - "mcp/**"
+      - ".github/workflows/mcp-image.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build, smoke test and publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Read the pinned upstream commit
+        id: pin
+        run: |
+          set -a; . mcp/upstream.env; set +a
+          echo "repo=$UPSTREAM_REPO" >> "$GITHUB_OUTPUT"
+          echo "ref=$UPSTREAM_REF" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$VERSION-${UPSTREAM_REF:0:7}" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/snowstorm-mcp-server" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ steps.pin.outputs.repo }}
+          ref: ${{ steps.pin.outputs.ref }}
+          path: upstream
+          persist-credentials: false
+
+      - name: Check VERSION matches upstream
+        run: |
+          upstream=$(sed -n 's/^version = "\(.*\)"/\1/p' upstream/pyproject.toml | head -1)
+          if [ "$upstream" != "${{ steps.pin.outputs.version }}" ]; then
+            echo "mcp/upstream.env says VERSION=${{ steps.pin.outputs.version }}, upstream pyproject.toml says $upstream" >&2
+            exit 1
+          fi
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build for the smoke test
+        uses: docker/build-push-action@v6
+        with:
+          context: upstream
+          load: true
+          tags: snowstorm-mcp-server:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test
+        run: mcp/smoke-test.sh snowstorm-mcp-server:ci
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push (amd64, arm64)
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
+        with:
+          context: upstream
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.pin.outputs.image }}:${{ steps.pin.outputs.tag }}
+          # source links the package to this repository; the rest record
+          # exactly what was built.
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.url=https://github.com/${{ steps.pin.outputs.repo }}
+            org.opencontainers.image.revision=${{ steps.pin.outputs.ref }}
+            org.opencontainers.image.version=${{ steps.pin.outputs.version }}
+            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.description=SNOMED International's snowstorm-mcp-server, rebuilt unchanged from ${{ steps.pin.outputs.repo }}@${{ steps.pin.outputs.ref }}
+          cache-from: type=gha
