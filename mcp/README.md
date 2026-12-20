@@ -1,5 +1,7 @@
 # MCP server image
 
+> To use it, see [Ask an LLM about SNOMED CT](../docs/llm-local-lab.md), a local lab with kind, the Helm chart and Open WebUI.
+
 This folder builds the container image for the optional MCP server in the [snowstorm Helm chart](https://github.com/charlmex/helm-charts/tree/main/charts/snowstorm#mcp-server-for-llms) (`mcp.enabled: true`). The server lets LLM clients and agents query SNOMED CT through Snowstorm over the [Model Context Protocol](https://modelcontextprotocol.io).
 
 ## Why reuse upstream instead of writing one
