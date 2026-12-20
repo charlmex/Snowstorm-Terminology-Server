@@ -64,6 +64,7 @@ manifests/
   overlays/production/              Namespace (restricted Pod Security), Traefik Middleware, Ingress, NetworkPolicy
   overlays/kind/                    Scaled-down copy CI deploys to a kind cluster
 ci/                                 kind config and the smoke test
+docs/llm-local-lab.md               Guide: query SNOMED CT from an LLM chat (Open WebUI + MCP)
 mcp/                                Pinned build of SNOMED International's MCP server for LLM clients
 .github/workflows/validate.yaml     kubeconform, kube-linter, kind deploy
 .github/workflows/mcp-image.yaml    Builds, smoke-tests and publishes the MCP server image
@@ -174,5 +175,5 @@ curl -s 'http://localhost:8080/MAIN/concepts?ecl=%3C%3C73211009&limit=5'
 - **Read replicas.** Snowstorm can run extra read-only replicas (`--snowstorm.rest-api.readonly=true`) behind the same Elasticsearch for high query volume, with a single writer for imports.
 - **Elasticsearch HA.** Three master-eligible data nodes (or the ECK operator) with snapshots to object storage, once the terminology service is on a critical path.
 - **Machine-to-machine auth.** A bearer-token route for FHIR clients, as described above.
-- **LLM access over MCP.** The [snowstorm Helm chart](https://github.com/charlmex/helm-charts/tree/main/charts/snowstorm#mcp-server-for-llms) can run SNOMED International's MCP server next to Snowstorm (`mcp.enabled: true`), so agents look up and validate codes against the terminology server instead of guessing them. [`mcp/`](mcp/) explains why it reuses upstream and builds the image.
+- **LLM access over MCP.** The [snowstorm Helm chart](https://github.com/charlmex/helm-charts/tree/main/charts/snowstorm#mcp-server-for-llms) can run SNOMED International's MCP server next to Snowstorm (`mcp.enabled: true`), so agents look up and validate codes against the terminology server instead of guessing them. [`mcp/`](mcp/) explains why it reuses upstream and builds the image. To try it end to end, [Ask an LLM about SNOMED CT](docs/llm-local-lab.md) walks through a local lab: kind, Snowstorm with SNOMED CT loaded, the MCP server and Open WebUI.
 - **Observability.** Scrape Snowstorm's Spring Boot Actuator metrics and Elasticsearch's exporter into Prometheus, and alert on import failures and heap pressure.
